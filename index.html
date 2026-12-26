@@ -1,0 +1,404 @@
+
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>وجه‌باز | افسانه جنگل</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#101b20;font-family:Tahoma,Arial;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;top:12px;right:12px;z-index:5;color:white;background:#10251dcc;border:1px solid #ffffff33;padding:12px 15px;border-radius:15px;line-height:2;font-size:13px}
+#title{font-size:15px;font-weight:bold;color:#ffe08a}
+#help{position:fixed;top:12px;left:12px;z-index:5;color:white;background:#10251dcc;padding:10px;border-radius:12px;font-size:11px;line-height:1.8}
+#controls{position:fixed;bottom:20px;left:0;right:0;z-index:5;display:flex;justify-content:space-between;padding:0 18px;align-items:end}
+.pad{display:grid;grid-template-columns:58px 58px 58px;grid-template-rows:58px 58px;gap:5px}
+button{border:1px solid #ffffff88;background:#183c49dd;color:white;border-radius:17px;font-size:24px;touch-action:none;box-shadow:0 4px 12px #0005}
+#forward{grid-column:2;grid-row:1}
+#left{grid-column:1;grid-row:2}
+#back{grid-column:2;grid-row:2}
+#right{grid-column:3;grid-row:2}
+#jump{width:75px;height:75px;background:#a85b25e8;border-radius:50%;font-size:28px}
+#message{position:fixed;top:43%;left:0;right:0;text-align:center;color:white;font-size:23px;font-weight:bold;text-shadow:0 3px 8px #000;z-index:4;pointer-events:none}
+#startScreen{position:fixed;inset:0;background:linear-gradient(#071c27dd,#071c27ee);z-index:10;display:flex;align-items:center;justify-content:center;text-align:center;color:white;padding:25px}
+.panel{max-width:380px;background:#173c43e8;border:1px solid #ffffff44;border-radius:24px;padding:25px;box-shadow:0 15px 50px #0008}
+.panel h1{color:#ffdc81;font-size:28px}
+.panel p{line-height:2;color:#e3eeee;font-size:14px}
+#play{background:#d88b36;color:#241609;border:0;border-radius:14px;padding:15px 38px;font-size:18px;font-weight:bold}
+</style>
+</head>
+<body>
+
+<div id="hud">
+ <div id="title">⚔️ وجه‌باز | افسانه جنگل</div>
+ 🪙 سکه: <span id="coins">0</span><br>
+ ❤️ جان: <span id="health">3</span><br>
+ 📍 مسیر: <span id="distance">0</span> متر
+</div>
+
+<div id="help">حرکت: دکمه‌ها یا WASD<br>پرش: Space</div>
+<div id="message"></div>
+
+<div id="controls">
+ <div class="pad">
+  <button id="forward">▲</button>
+  <button id="left">◀</button>
+  <button id="back">▼</button>
+  <button id="right">▶</button>
+ </div>
+ <button id="jump">⬆</button>
+</div>
+
+<div id="startScreen">
+ <div class="panel">
+  <h1>🌲 افسانه جنگل</h1>
+  <p>
+   ماجراجویی یک پسر جوان در جنگلی اسرارآمیز آغاز شده است.<br>
+   سکه‌ها را جمع کن، از کریستال‌های خطرناک دوری کن و خودت را به دروازه باستانی برسان!
+  </p>
+  <button id="play">شروع ماجراجویی</button>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x82c8e8);
+scene.fog=new THREE.Fog(0x82c8e8,35,110);
+
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,180);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xc9eaff,0x40552b,1.5));
+const sun=new THREE.DirectionalLight(0xffedc4,2);
+sun.position.set(-15,25,12);
+sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+
+function mat(color,roughness=.85,metalness=0){
+ return new THREE.MeshStandardMaterial({color,roughness,metalness});
+}
+const green=mat(0x416b35);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(180,180),green);
+ground.rotation.x=-Math.PI/2;
+ground.position.z=-35;
+ground.receiveShadow=true;
+scene.add(ground);
+
+const path=new THREE.Mesh(
+ new THREE.PlaneGeometry(9,110),
+ mat(0x94836a)
+);
+path.rotation.x=-Math.PI/2;
+path.position.set(0,.025,-38);
+scene.add(path);
+
+// کوه‌های دوردست
+for(let i=0;i<14;i++){
+ const mountain=new THREE.Mesh(
+  new THREE.ConeGeometry(9+Math.random()*5,17+Math.random()*12,5),
+  mat(i%2?0x527b72:0x688d80)
+ );
+ mountain.position.set((i%2?1:-1)*(20+Math.random()*15),6,-35-i*5);
+ scene.add(mountain);
+}
+
+// درخت‌های جنگل
+function makeTree(x,z,s=1){
+ const g=new THREE.Group();
+ const trunk=new THREE.Mesh(
+  new THREE.CylinderGeometry(.22*s,.36*s,2.5*s,8),
+  mat(0x684329)
+ );
+ trunk.position.y=1.25*s;
+ trunk.castShadow=true;
+ g.add(trunk);
+ for(let i=0;i<3;i++){
+  const crown=new THREE.Mesh(
+   new THREE.ConeGeometry((1.5-i*.25)*s,2.6*s,8),
+   mat(i===1?0x347b3d:0x235c32)
+  );
+  crown.position.y=(2.5+i*.85)*s;
+  crown.castShadow=true;
+  g.add(crown);
+ }
+ g.position.set(x,0,z);
+ scene.add(g);
+}
+for(let z=12;z>-105;z-=6){
+ makeTree(-8-Math.random()*5,z,.9+Math.random()*.7);
+ makeTree(8+Math.random()*5,z,.9+Math.random()*.7);
+}
+
+// سنگ‌های کنار مسیر
+for(let i=0;i<55;i++){
+ const rock=new THREE.Mesh(
+  new THREE.DodecahedronGeometry(.35+Math.random()*.65,0),
+  mat(0x777b72)
+ );
+ rock.position.set((Math.random()-.5)*35,.35,-Math.random()*105);
+ rock.rotation.set(Math.random(),Math.random(),Math.random());
+ rock.castShadow=true;
+ scene.add(rock);
+}
+
+// شخصیت اصلی
+const hero=new THREE.Group();
+scene.add(hero);
+
+const skin=mat(0xf0bd8c);
+const shirt=mat(0x2369bd);
+const pants=mat(0x29354d);
+const hair=mat(0x302018);
+const shoes=mat(0x242424);
+
+function addPart(parent,geo,material,x,y,z){
+ const m=new THREE.Mesh(geo,material);
+ m.position.set(x,y,z);
+ m.castShadow=true;
+ parent.add(m);
+ return m;
+}
+
+addPart(hero,new THREE.BoxGeometry(.78,.85,.42),shirt,0,1.35,0);
+addPart(hero,new THREE.SphereGeometry(.34,20,16),skin,0,2.05,0);
+addPart(hero,new THREE.SphereGeometry(.35,16,12),hair,0,2.27,-.04);
+addPart(hero,new THREE.BoxGeometry(.65,.12,.55),hair,0,2.38,.05);
+
+// چشم‌ها
+for(const x of [-.12,.12]){
+ addPart(hero,new THREE.SphereGeometry(.035,8,8),
+  new THREE.MeshBasicMaterial({color:0x171717}),x,2.08,.3);
+}
+
+// اندام متحرک
+const arms=[],legs=[];
+for(const x of [-.25,.25]){
+ const arm=new THREE.Group();
+ arm.position.set(x,1.68,0);
+ hero.add(arm);
+ addPart(arm,new THREE.BoxGeometry(.22,.7,.22),skin,0,-.35,0);
+ arms.push(arm);
+
+ const leg=new THREE.Group();
+ leg.position.set(x*.65,.82,0);
+ hero.add(leg);
+ addPart(leg,new THREE.BoxGeometry(.27,.65,.3),pants,0,-.3,0);
+ addPart(leg,new THREE.BoxGeometry(.3,.18,.42),shoes,0,-.64,.07);
+ legs.push(leg);
+}
+
+// سکه‌ها
+const coins=[];
+for(let i=0;i<24;i++){
+ const c=new THREE.Mesh(
+  new THREE.TorusGeometry(.35,.11,10,20),
+  new THREE.MeshStandardMaterial({color:0xffcf28,metalness:.7,roughness:.2})
+ );
+ c.position.set((Math.random()-.5)*5,1.25,-7-i*3.5);
+ c.castShadow=true;
+ scene.add(c);
+ coins.push(c);
+}
+
+// کریستال‌های خطرناک
+const hazards=[];
+for(let i=0;i<9;i++){
+ const h=new THREE.Mesh(
+  new THREE.OctahedronGeometry(.85,0),
+  new THREE.MeshStandardMaterial({
+   color:0xb72d50,emissive:0x4d0616,metalness:.35,roughness:.3
+  })
+ );
+ h.position.set((Math.random()-.5)*5,0.85,-13-i*8);
+ h.rotation.z=.2;
+ scene.add(h);
+ hazards.push(h);
+}
+
+// دروازه پایان
+const gate=new THREE.Group();
+const gateMat=mat(0x80532b);
+for(const x of [-2,2]){
+ const post=new THREE.Mesh(new THREE.BoxGeometry(.4,5,.5),gateMat);
+ post.position.set(x,2.5,0);
+ post.castShadow=true;
+ gate.add(post);
+}
+const top=new THREE.Mesh(new THREE.BoxGeometry(4.5,.45,.6),gateMat);
+top.position.y=5;
+gate.add(top);
+
+const portal=new THREE.Mesh(
+ new THREE.TorusGeometry(1.45,.12,12,48),
+ new THREE.MeshStandardMaterial({
+  color:0x56e8ff,emissive:0x147caa,metalness:.4
+ })
+);
+portal.position.y=2.3;
+gate.add(portal);
+gate.position.z=-96;
+scene.add(gate);
+
+// کنترل‌ها
+const keys={},pressed={};
+function bind(id,key){
+ const b=document.getElementById(id);
+ b.addEventListener("pointerdown",e=>{
+  e.preventDefault();
+  pressed[key]=true;
+ });
+ for(const ev of ["pointerup","pointerleave","pointercancel"])
+  b.addEventListener(ev,()=>pressed[key]=false);
+}
+bind("left","left");
+bind("right","right");
+bind("forward","forward");
+bind("back","back");
+bind("jump","jump");
+
+addEventListener("keydown",e=>keys[e.code]=true);
+addEventListener("keyup",e=>keys[e.code]=false);
+
+// وضعیت بازی
+let velocityY=0,onGround=true;
+let count=0,health=3;
+let started=false,finished=false;
+let time=0,lastHit=0;
+let messageTimer=0;
+
+function showMessage(text){
+ const m=document.getElementById("message");
+ m.textContent=text;
+ m.style.display="block";
+ messageTimer=2;
+}
+
+document.getElementById("play").onclick=()=>{
+ started=true;
+ document.getElementById("startScreen").style.display="none";
+ showMessage("ماجراجویی آغاز شد!");
+};
+
+function update(dt){
+ if(!started||finished)return;
+
+ const step=Math.min(dt,2);
+ let dx=0,dz=0;
+
+ if(keys.ArrowLeft||keys.KeyA||pressed.left)dx--;
+ if(keys.ArrowRight||keys.KeyD||pressed.right)dx++;
+ if(keys.ArrowUp||keys.KeyW||pressed.forward)dz--;
+ if(keys.ArrowDown||keys.KeyS||pressed.back)dz++;
+
+ const moving=dx!==0||dz!==0;
+ if(moving){
+  const len=Math.hypot(dx,dz);
+  dx/=len;dz/=len;
+  hero.position.x+=dx*.14*step;
+  hero.position.z+=dz*.14*step;
+  hero.rotation.y=Math.atan2(dx,-dz);
+ }
+
+ if((keys.Space||keys.ArrowUp&&keys.Shift||pressed.jump)&&onGround){
+  velocityY=.23;
+  onGround=false;
+ }
+
+ velocityY-=.012*step;
+ hero.position.y+=velocityY*step;
+ if(hero.position.y<0){
+  hero.position.y=0;
+  velocityY=0;
+  onGround=true;
+ }
+
+ hero.position.x=Math.max(-5,Math.min(5,hero.position.x));
+ hero.position.z=Math.max(-99,Math.min(12,hero.position.z));
+
+ time+=moving?.2*step:0;
+ arms[0].rotation.x=Math.sin(time)*.7;
+ arms[1].rotation.x=Math.sin(time+Math.PI)*.7;
+ legs[0].rotation.x=Math.sin(time+Math.PI)*.8;
+ legs[1].rotation.x=Math.sin(time)*.8;
+
+ // جمع‌آوری سکه
+ for(const c of coins){
+  if(!c.visible)continue;
+  c.rotation.y+=.045*step;
+  c.position.y=1.25+Math.sin(Date.now()*.003+c.position.z)*.12;
+  if(c.position.distanceTo(hero.position.clone().add(new THREE.Vector3(0,1,0)))<1){
+   c.visible=false;
+   count++;
+   document.getElementById("coins").textContent=count;
+   showMessage("🪙 سکه پیدا کردی!");
+  }
+ }
+
+ // برخورد با کریستال‌ها
+ const now=Date.now();
+ for(const h of hazards){
+  h.rotation.y+=.02*step;
+  if(h.visible&&h.position.distanceTo(hero.position)<1.25&&now-lastHit>1200){
+   h.visible=false;
+   health--;
+   lastHit=now;
+   document.getElementById("health").textContent=health;
+   if(health<=0){
+    finished=true;
+    showMessage("💔 بازی تمام شد! صفحه را دوباره بارگذاری کن.");
+   }else{
+    showMessage("⚠️ مراقب باش! یک جان کم شد.");
+   }
+  }
+ }
+
+ // دوربین سوم‌شخص
+ const offset=new THREE.Vector3(0,4.2,8);
+ offset.applyAxisAngle(new THREE.Vector3(0,1,0),hero.rotation.y);
+ const desired=hero.position.clone().add(offset);
+ camera.position.lerp(desired,.09);
+ camera.lookAt(hero.position.x,hero.position.y+1.15,hero.position.z-1);
+
+ document.getElementById("distance").textContent=
+  Math.max(0,Math.floor(-hero.position.z));
+
+ if(hero.position.z<-93){
+  finished=true;
+  showMessage("🏆 پیروز شدی! جنگل را نجات دادی!");
+ }
+
+ if(messageTimer>0){
+  messageTimer-=step;
+  if(messageTimer<=0)document.getElementById("message").style.display="none";
+ }
+}
+
+let previous=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=(now-previous)/16.67;
+ previous=now;
+ update(dt);
+ renderer.render(scene,camera);
+}
+camera.position.set(0,5,9);
+camera.lookAt(0,1,0);
+animate(performance.now());
+
+addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
